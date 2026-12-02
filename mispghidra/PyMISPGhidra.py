@@ -47,6 +47,21 @@ except ImportError:
     )
 
 
+class MISPAPIError(Exception):
+    """Raised when the MISP API answers a request with an error payload."""
+
+
+def check_misp_response(response, action):
+    """
+    PyMISP does not raise on 4xx answers: it returns a dict with an "errors" key
+    (even when pythonify=True). Turn those into exceptions so a rejected request
+    is never mistaken for a success.
+    """
+    if isinstance(response, dict) and response.get("errors"):
+        raise MISPAPIError(f"{action} failed: {response['errors']}")
+    return response
+
+
 class PyMISPGhidra:
 
     def __init__(
@@ -211,7 +226,9 @@ class PyMISPGhidra:
         # event.analysis = 0
 
         if not self.offline and self.misp:
-            event = self.misp.add_event(event, pythonify=True)
+            event = check_misp_response(
+                self.misp.add_event(event, pythonify=True), "Creating the MISP event"
+            )
 
         if create_file_objects and HAS_FILE_OBJECTS:
             self.create_file_objects(event, ghidraProgram)
@@ -271,13 +288,19 @@ class PyMISPGhidra:
             else:
                 logger.info(f"Other format detected: {exe_format}")
 
-            if not self.offline and self.misp:
-                self.misp.update_event(event)
-
         except Exception as e:
             logger.error(
                 f"Error building ELF/PE/MachO objects, does the file exist on disk ? {e}"
             )
+            return
+
+        if not self.offline and self.misp:
+            try:
+                check_misp_response(
+                    self.misp.update_event(event), "Pushing file objects to MISP"
+                )
+            except Exception as e:
+                logger.error(f"Failed to push file objects to MISP: {e}")
 
     def get_function_infos(self, func):
 
@@ -476,7 +499,7 @@ class PyMISPGhidra:
                             functions_objects_dict[ghidra_func] = obj
             else:
                 # If we don't have the dict, we do need to fetch the event to map it
-                event = self.misp.get_event(event.uuid, pythonify=True)
+                event = self.get_event(event.uuid)
                 functions_objects_dict = {}
                 logger.info("Rebuilding mapping from fetched event...")
                 for obj in event.get_objects_by_name("ghidra-function"):
@@ -540,7 +563,10 @@ class PyMISPGhidra:
                     f"Pushing {ref_count} call-tree relations to MISP..."
                 )
                 logger.info(f"Pushing {ref_count} call-tree relations to MISP...")
-                self.misp.update_event(event)
+                check_misp_response(
+                    self.misp.update_event(event),
+                    f"Pushing {ref_count} call-tree relations to MISP",
+                )
             else:
                 logger.info(f"Prepared {ref_count} call-tree relations offline.")
 
@@ -589,12 +615,12 @@ class PyMISPGhidra:
 
         # Step 2: Push to MISP
         if not self.offline and self.misp:
-            try:
-                self.monitor.setMessage(f"Pushing {count} objects to MISP...")
-                logger.info(f"Pushing {count} objects to MISP...")
-                self.misp.update_event(event)
-            except Exception as e:
-                logger.error(f"Bulk push failed: {e}")
+            # Let failures propagate: the caller must not report a success
+            self.monitor.setMessage(f"Pushing {count} objects to MISP...")
+            logger.info(f"Pushing {count} objects to MISP...")
+            check_misp_response(
+                self.misp.update_event(event), f"Pushing {count} objects to MISP"
+            )
 
         # Call Tree Relations
         if call_tree:
@@ -621,6 +647,16 @@ class PyMISPGhidra:
             raise ValueError(f"No function found at address {address}")
 
         return func
+
+    def get_event(self, event_uuid):
+        """Fetch an event from MISP, raising if it is missing or not accessible."""
+        event = check_misp_response(
+            self.misp.get_event(event_uuid, pythonify=True),
+            f"Retrieving event {event_uuid}",
+        )
+        if not isinstance(event, MISPEvent):
+            raise ValueError(f"No event found with uuid {event_uuid}")
+        return event
 
     def get_misp_url(self, uuid):
 

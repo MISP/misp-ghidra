@@ -134,7 +134,19 @@ def functions_to_misp(
         offline=is_offline,
     )
 
-    mispGhidra.add_object_from_functions(funcs, event=event, call_tree=call_tree)
+    try:
+        count, fail_count, failed_functions = mispGhidra.add_object_from_functions(
+            funcs, event=event, call_tree=call_tree
+        )
+    except Exception as e:
+        IOHandler.handle_exception_message(e, "Error adding functions to the event")
+
+    summary = f"{count} function(s)"
+    if fail_count:
+        shown = ", ".join(failed_functions[:10])
+        if fail_count > 10:
+            shown += ", ..."
+        summary += f" ({fail_count} failed: {shown})"
 
     if is_offline:
         try:
@@ -160,13 +172,13 @@ def functions_to_misp(
                 with open(out_file, "w") as f:
                     f.write(event.to_json())
                 IOHandler.handle_message(
-                    f"Successfully exported functions offline. Saved to {out_file}"
+                    f"Successfully exported {summary} offline. Saved to {out_file}"
                 )
         except Exception as e:
             IOHandler.handle_exception_message(e, "Error saving offline event to JSON")
     else:
         IOHandler.handle_message(
-            f"Successfully added functions to event {event.info} ({event.uuid}). {mispGhidra.get_misp_url(event.uuid)} "
+            f"Successfully added {summary} to event {event.info} ({event.uuid}). {mispGhidra.get_misp_url(event.uuid)} "
         )
 
 
@@ -319,13 +331,14 @@ def create_call_tree(state, interpreter, monitor, event_uuid=None):
         event_uuid = IOHandler.handle_events_selection(search_events, ask_new=False)
 
     try:
-        event = mispGhidra.misp.get_event(event_uuid, pythonify=True)
-        if event is None:
-            raise ValueError(f"No event found with uuid {event_uuid}")
+        event = mispGhidra.get_event(event_uuid)
     except Exception as e:
         IOHandler.handle_exception_message(e, "Error retrieving event")
 
-    mispGhidra.create_call_tree_relations(event=event)
+    try:
+        mispGhidra.create_call_tree_relations(event=event)
+    except Exception as e:
+        IOHandler.handle_exception_message(e, "Error creating call tree relations")
 
     IOHandler.handle_message(
         f"Successfully created call tree relations for event {event.info} ({event.uuid}). "
@@ -378,9 +391,7 @@ def get_event_selection(
 
         if event_uuid != None:
             try:
-                event = mispGhidra.misp.get_event(event_uuid, pythonify=True)
-                if event is None:
-                    raise ValueError(f"No event found with uuid {event_uuid}")
+                event = mispGhidra.get_event(event_uuid)
             except Exception as e:
                 IOHandler.handle_exception_message(e, "Error retrieving event")
 
