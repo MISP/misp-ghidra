@@ -45,8 +45,11 @@ if __name__ == "__main__":
         "--include",
         dest="included_functions",
         action="append",
-        default=functions_types_choices,
+        # No list default here: "append" would add to it instead of replacing it,
+        # turning --include into a no-op. The default is applied after parsing.
+        default=None,
         choices=functions_types_choices,
+        help="Function types to export (repeatable). Defaults to all types",
     )
 
     # Flags
@@ -124,6 +127,9 @@ if __name__ == "__main__":
     # Note: we pass getScriptArgs() specifically so argparse doesn't look at sys.argv
     args_list = getScriptArgs()
     args = parser.parse_args(args_list)
+
+    if args.included_functions is None:
+        args.included_functions = list(functions_types_choices)
 
     if args.verbose == 0:
         level = logging.WARNING
