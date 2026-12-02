@@ -524,12 +524,16 @@ def filter_functions(
                 continue
 
             # INCLUDED FUNCTION TYPES
-            if "thunk" not in included_functions and func.isThunk():
-                logger.info(f"not include thunked {name}")
-                continue
+            # An import is usually also a thunk: keep the function as soon as
+            # one of the types it belongs to is included.
+            func_types = set()
+            if func.isThunk():
+                func_types.add("thunk")
+            if is_import(func):
+                func_types.add("import")
 
-            if "import" not in included_functions and is_import(func):
-                logger.info(f"not include import {name}")
+            if func_types and not func_types.intersection(included_functions):
+                logger.info(f"not include {'/'.join(sorted(func_types))} {name}")
                 continue
 
             # 1. Exclusion Logic (Skip matches)
