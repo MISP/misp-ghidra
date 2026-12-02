@@ -473,6 +473,12 @@ class PyMISPGhidra:
                         if entry_attr:
                             addr = self.interpreter.toAddr(int(entry_attr[0].value))
                             ghidra_func = self.interpreter.getFunctionAt(addr)
+                            if ghidra_func is None:
+                                # Object from another program or analysis
+                                logger.warning(
+                                    f"No function at {addr} in this program, skipping object {obj.uuid}"
+                                )
+                                continue
                             functions_objects_dict[ghidra_func] = obj
             else:
                 # If we don't have the dict, we do need to fetch the event to map it
@@ -488,6 +494,12 @@ class PyMISPGhidra:
                     if entry_attr:
                         addr = self.interpreter.toAddr(int(entry_attr[0].value))
                         ghidra_func = self.interpreter.getFunctionAt(addr)
+                        if ghidra_func is None:
+                            # Object from another program or analysis
+                            logger.warning(
+                                f"No function at {addr} in this program, skipping object {obj.uuid}"
+                            )
+                            continue
                         functions_objects_dict[ghidra_func] = obj
 
         self.monitor.initialize(len(functions_objects_dict), f"Building call tree...")
