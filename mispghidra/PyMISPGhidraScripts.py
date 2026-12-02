@@ -438,6 +438,21 @@ def get_function_selection_addresses(
     return func_addresses
 
 
+def is_import(func):
+    """
+    True for imported functions. The function manager only iterates over
+    non-external functions, so an import is normally seen as a thunk to an
+    external function. Same criteria as the "import" function-scope set by
+    PyMISPGhidra.get_function_infos.
+    """
+    if func.isExternal():
+        return True
+    if func.isThunk():
+        thunked = func.getThunkedFunction(True)
+        return thunked is not None and thunked.getExternalLocation() is not None
+    return False
+
+
 def filter_functions(
     func_addresses,
     name_include,
@@ -500,7 +515,7 @@ def filter_functions(
                 logger.info(f"ignore thunked {name}")
                 continue
 
-            if "import" in ignored_functions and func.isExternal():
+            if "import" in ignored_functions and is_import(func):
                 logger.info(f"ignore import {name}")
                 continue
 
@@ -509,7 +524,7 @@ def filter_functions(
                 logger.info(f"not include thunked {name}")
                 continue
 
-            if "import" not in included_functions and func.isExternal():
+            if "import" not in included_functions and is_import(func):
                 logger.info(f"not include import {name}")
                 continue
 
