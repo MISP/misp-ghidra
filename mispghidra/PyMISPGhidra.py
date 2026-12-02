@@ -602,9 +602,7 @@ class PyMISPGhidra:
             self.create_call_tree_relations(
                 event, limit=limit, functions_objects_dict=functions_objects_dict
             )
-            # Update again after adding relations
-            if not self.offline and self.misp:
-                self.misp.update_event(event)
+            # create_call_tree_relations already pushes the event when it adds relations
 
         return count, fail_count, failed_object_creations
 
