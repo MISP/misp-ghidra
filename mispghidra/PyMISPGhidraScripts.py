@@ -61,6 +61,7 @@ def functions_to_misp(
     out_dir=None,
     distribution=None,
     tags=None,
+    force=False,
 ):
 
     isHeadless = state.getTool() is None
@@ -97,6 +98,7 @@ def functions_to_misp(
     logger.info(f"Include Call Tree: {call_tree}")
     logger.info(f"Create New Event:  {new_event}")
     logger.info(f"Offline Mode:      {offline}")
+    logger.info(f"Force duplicates:  {force}")
 
     logger.info("=" * 60)
 
@@ -148,7 +150,7 @@ def functions_to_misp(
 
     try:
         count, fail_count, failed_functions = mispGhidra.add_object_from_functions(
-            funcs, event=event, call_tree=call_tree
+            funcs, event=event, call_tree=call_tree, force=force
         )
     except Exception as e:
         IOHandler.handle_exception_message(e, "Error adding functions to the event")

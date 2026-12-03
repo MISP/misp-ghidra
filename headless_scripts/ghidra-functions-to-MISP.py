@@ -58,6 +58,12 @@ if __name__ == "__main__":
         help="Disable call tree",
     )
     parser.add_argument(
+        "--force",
+        dest="force",
+        action="store_true",
+        help="Add functions already in the event again (same address and FID hash); a warning is logged for each",
+    )
+    parser.add_argument(
         "--all",
         "--all-functions",
         dest="all_functions",
@@ -175,6 +181,7 @@ if __name__ == "__main__":
         out_dir=args.out_dir,
         distribution=args.distribution,
         tags=args.tags,
+        force=args.force,
     )
 
     end = time.time()

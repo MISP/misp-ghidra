@@ -690,8 +690,15 @@ class PyMISPGhidra:
         return None
 
     def add_object_from_functions(
-        self, functions, event, call_tree=True, limit=OBJECT_CREATION_LIMIT
+        self,
+        functions,
+        event,
+        call_tree=True,
+        limit=OBJECT_CREATION_LIMIT,
+        force=False,
     ):
+        # force=True adds a function even when the event already has a match
+        # (a FID hash can collide or be a false positive)
         functions_objects_dict = {}
         failed_object_creations = []
 
@@ -720,7 +727,11 @@ class PyMISPGhidra:
 
             try:
                 existing = self._find_existing_object(func, existing_index)
-                if existing is not None:
+                if existing is not None and force:
+                    logger.warning(
+                        f"{func.getName()} is already in the event (object {existing.uuid}), adding it again (force)"
+                    )
+                elif existing is not None:
                     # Keep it in the mapping so the call tree still links to it
                     functions_objects_dict[func] = existing
                     self.skipped_existing += 1

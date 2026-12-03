@@ -50,7 +50,7 @@ pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
     --function-address ${FUNCTION_ADDRESS}
 ```
 
-Exporting to an event again is safe: a function already in the event (same entrypoint address and FID hash) is skipped, and call relations that already exist are not added twice. To refresh a function whose name or code changed, delete its object in MISP first.
+Exporting to an event again is safe: a function already in the event (same entrypoint address and FID hash) is skipped, and call relations that already exist are not added twice. To refresh a function whose name or code changed, delete its object in MISP first. Pass `--force` (or `force=True` to `add_object_from_functions()`) to add such functions again anyway, for example when a FID hash collision hides a different function; a warning is logged for each one.
 ## Add object to new event in MISP
 ```bash
 pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \

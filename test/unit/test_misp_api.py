@@ -103,3 +103,15 @@ def test_offline_export_does_not_call_misp(exporter):
     exporter.add_object_from_functions([FakeFunction("main", 0x3000)], event, call_tree=True)
     assert len(event.objects) == 1
     exporter.misp.update_event.assert_not_called()
+
+
+def test_force_adds_a_function_already_in_the_event(exporter, caplog):
+    exporter.FIDservice = MagicMock()
+    exporter.FIDservice.hashFunction.return_value = None  # no hash: matched by name
+    event = MISPEvent()
+    funcs = [FakeFunction("main", 0x3000)]
+    exporter.add_object_from_functions(funcs, event, call_tree=False)
+    count = exporter.add_object_from_functions(funcs, event, call_tree=False, force=True)[0]
+    assert count == 1
+    assert len(event.get_objects_by_name("ghidra-function")) == 2
+    assert "adding it again" in caplog.text
