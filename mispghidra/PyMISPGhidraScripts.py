@@ -475,6 +475,12 @@ def filter_functions(
     # Check functions exist and retrieve them, handle exceptions if they don't
     monitor.setMessage(f"Applying function filters...")
 
+    if "export" in included_functions or "export" in ignored_functions:
+        IOHandler.handle_exception_message(
+            NotImplementedError("the export function type is not implemented yet"),
+            "Error in function filters",
+        )
+
     # Warn when the combination of filters can keep no function at all
     possible_types = [{"thunk", "import"}, {"thunk", "internal"}, {"internal"}]
     if not any(

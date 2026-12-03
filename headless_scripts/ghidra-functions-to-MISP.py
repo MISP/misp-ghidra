@@ -33,7 +33,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("--event-uuid", type=str, default=None)
 
-    functions_types_choices = ["import", "thunk", "internal"]
+    functions_types_choices = ["import", "export", "thunk", "internal"]
     parser.add_argument(
         "--ignore",
         dest="ignored_functions",
@@ -47,7 +47,7 @@ if __name__ == "__main__":
         action="append",
         default=None,
         choices=functions_types_choices,
-        help="Function types to export (repeatable). Defaults to all types",
+        help="Function types to export (repeatable). Defaults to all types (export is not implemented yet)",
     )
 
     # Flags
@@ -127,7 +127,7 @@ if __name__ == "__main__":
     args = parser.parse_args(args_list)
 
     if args.included_functions is None:
-        args.included_functions = list(functions_types_choices)
+        args.included_functions = [t for t in functions_types_choices if t != "export"]
 
     if args.verbose == 0:
         level = logging.WARNING

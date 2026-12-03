@@ -94,7 +94,7 @@ Each function gets one of `import` / `internal`, plus `thunk` if it is a thunk:
  - `internal`: anything else
  - `thunk`: any thunk function
 
-`--include` keeps a function if one of its types is listed, `--ignore` drops it if one is. `export` is not supported.
+`--include` keeps a function if one of its types is listed, `--ignore` drops it if one is. `export` is accepted by the CLI but not implemented yet: it raises an error.
 
 ```
  test_ssl.elf                                 libc.so.6
