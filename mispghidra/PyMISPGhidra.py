@@ -22,6 +22,14 @@ from ghidra.program.model.symbol import SymbolType
 
 OBJECT_CREATION_LIMIT = 100000
 
+# Distribution levels accepted for the events created by misp-ghidra
+EVENT_DISTRIBUTIONS = {
+    0: "your organisation only",
+    1: "this community only",
+    2: "connected communities",
+    3: "all communities",
+}
+
 import logging
 
 logger = logging.getLogger(__name__)
@@ -224,6 +232,8 @@ class PyMISPGhidra:
         ghidraProgram=None,
         extends_uuid=None,
         create_file_objects=True,
+        distribution=None,
+        tags=None,
     ):
 
         # Right now only support for one program per PyMISPGhidra
@@ -239,14 +249,46 @@ class PyMISPGhidra:
         if extends_uuid:
             event.extends_uuid = extends_uuid
 
-        # event.distribution = args.distrib
-        # event.threat_level_id = args.threat
-        # event.analysis = 0
+        # Explicit arguments win over the defaults of the config file
+        config = self.misp_config or {}
+        if distribution is None:
+            distribution = config.get("distribution")
+        if tags is None:
+            tags = config.get("tags")
+        tags = list(tags or [])
+
+        if distribution is not None:
+            distribution = int(distribution)
+            if distribution not in EVENT_DISTRIBUTIONS:
+                raise ValueError(
+                    f"Invalid distribution {distribution}, expected one of {sorted(EVENT_DISTRIBUTIONS)}"
+                )
+            event.distribution = distribution
+
+        for tag in tags:
+            event.add_tag(tag)
 
         if not self.offline and self.misp:
             event = check_misp_response(
                 self.misp.add_event(event, pythonify=True), "Creating the MISP event"
             )
+
+            # MISP drops the tags the user is not allowed to create or attach
+            missing_tags = set(tags) - {tag.name for tag in event.tags}
+            if missing_tags:
+                logger.warning(
+                    f"Tags not applied by MISP (unknown or not permitted): {sorted(missing_tags)}"
+                )
+
+            effective = int(event.distribution)
+            label = EVENT_DISTRIBUTIONS.get(effective, "unknown")
+            if distribution is None:
+                # Decompiled code is about to be pushed: make the audience explicit
+                logger.warning(
+                    f"No distribution configured, the event uses the MISP server default: {effective} ({label})"
+                )
+            else:
+                logger.info(f"Event distribution: {effective} ({label})")
 
         if create_file_objects and HAS_FILE_OBJECTS:
             self.create_file_objects(event, ghidraProgram)
