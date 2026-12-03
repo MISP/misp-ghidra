@@ -5,7 +5,7 @@ MISP-Ghidra is a python library and scripts to extend Ghidra for exporting ghidr
  - (From GUI or Headless) Export to a MISP instance :
     - program metadatas to a MISP file objects (PE, ELF, MachO file/section objects)
     - function metadatas, FID and BSIM hashes and decompiled code to a MISP [ghidra-function object](/mispghidra/misp/object-templates/ghidra-function/definition.json) (version 1)
- - (From GUI) (in development) Search similar functions in MISP using FID and BSIM hashes
+ - (From GUI or Headless) Search functions in MISP by FID hash and bring the matches back into Ghidra (plate comment, bookmark, name of unnamed functions)
 
 # Requirements
 
@@ -144,6 +144,27 @@ main, parse x8    {internal}         drop    keep      drop   keep
                                      ------  --------  -----  ---------------
                                      12      9         13     21
 ```
+
+## Search functions in MISP
+
+Looks the FID hashes of the functions up in MISP (one request per 200 hashes) and annotates each function that matches a `ghidra-function` object:
+
+ - a plate comment line per match, with the matched name, the event and its URL
+ - a `MISP` bookmark
+ - the matched name, only when the function still has a default name (`FUN_...`), is not a thunk, and all the best matches agree on a single name. A match on the specific hash (`fid-fx-hash`) is preferred to one on the full hash (`fid-fh-hash`).
+
+Events that hold the program itself (same sha256) are ignored unless `--include-own-events` is given. Thunks are skipped by default.
+
+```bash
+pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
+    -import ${BINARY_PATH} \
+    -postScript headless_scripts/search-functions-in-MISP.py \
+    --all-functions
+```
+
+`--dry-run` only reports the matches (one `match:` line per function), `--no-rename` keeps every name. The same filters as the export are available (`--include`, `--ignore`, `--name-include`, `--name-exclude`, `--min-blocks`).
+
+From the GUI, the `MISP > Fetch from MISP` scripts do the same for the current function, the current selection or all functions.
 
 # In MISP
 
