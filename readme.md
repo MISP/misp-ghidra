@@ -156,6 +156,17 @@ Event graph
 
 <img src="img/function_call_graph.png">
 
+# Tests
+
+The unit tests replace the Ghidra and Java modules with mocks, so they only need Python:
+
+```bash
+pip install pymisp toml pytest
+pytest test/unit
+```
+
+The CI runs them on every push and pull request, then exports `test/bin/test_ssl.elf` offline with a real Ghidra and checks the resulting event with `test/check_offline_export.py`.
+
 # License 
 
 This software is licensed under [Apache License, Version 2.0](https://www.apache.org/licenses/LICENSE-2.0)
