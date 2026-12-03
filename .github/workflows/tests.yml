@@ -1,0 +1,72 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests (no Ghidra)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies
+        run: pip install pymisp toml pytest
+      - name: Run the unit tests
+        run: pytest test/unit -v
+
+  headless:
+    name: Offline export with Ghidra
+    runs-on: ubuntu-latest
+    needs: unit
+    env:
+      GHIDRA_VERSION: "12.2"
+      GHIDRA_ZIP: ghidra_12.2_PUBLIC_20261016.zip
+      GHIDRA_SHA256: 2c2cd776db3c1f6a097ba418922378ac3649cadd5e844a6f5f088ae628a7be67
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "25"
+      - name: Cache the Ghidra release
+        id: ghidra-cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/ghidra.zip
+          key: ghidra-${{ env.GHIDRA_SHA256 }}
+      - name: Download Ghidra
+        if: steps.ghidra-cache.outputs.cache-hit != 'true'
+        run: |
+          curl --fail --location --silent --show-error --output "$RUNNER_TEMP/ghidra.zip" \
+            "https://github.com/NationalSecurityAgency/ghidra/releases/download/Ghidra_${GHIDRA_VERSION}_build/${GHIDRA_ZIP}"
+      - name: Verify and unpack Ghidra
+        run: |
+          echo "${GHIDRA_SHA256}  $RUNNER_TEMP/ghidra.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/ghidra.zip" -d "$RUNNER_TEMP/ghidra"
+          echo "GHIDRA_INSTALL_DIR=$(echo "$RUNNER_TEMP"/ghidra/ghidra_*)" >> "$GITHUB_ENV"
+      - name: Install PyGhidra and the requirements
+        run: |
+          pip install --no-index --find-links "$GHIDRA_INSTALL_DIR/Ghidra/Features/PyGhidra/pypkg/dist" pyghidra
+          pip install -r requirements.txt
+      - name: Export test_ssl.elf offline
+        run: |
+          python -m pyghidra --project-path "$RUNNER_TEMP/project" --project-name ci \
+            test/bin/test_ssl.elf headless_scripts/ghidra-functions-to-MISP.py \
+            --all-functions --new-event --offline --out-dir "$RUNNER_TEMP/out" -v
+      - name: Check the exported event
+        run: python test/check_offline_export.py "$RUNNER_TEMP/out"
