@@ -22,6 +22,14 @@ from ghidra.program.model.symbol import SymbolType
 
 OBJECT_CREATION_LIMIT = 100000
 
+# Distribution levels accepted for the events created by misp-ghidra
+EVENT_DISTRIBUTIONS = {
+    0: "your organisation only",
+    1: "this community only",
+    2: "connected communities",
+    3: "all communities",
+}
+
 import logging
 
 logger = logging.getLogger(__name__)
@@ -224,6 +232,8 @@ class PyMISPGhidra:
         ghidraProgram=None,
         extends_uuid=None,
         create_file_objects=True,
+        distribution=None,
+        tags=None,
     ):
 
         # Right now only support for one program per PyMISPGhidra
@@ -239,14 +249,46 @@ class PyMISPGhidra:
         if extends_uuid:
             event.extends_uuid = extends_uuid
 
-        # event.distribution = args.distrib
-        # event.threat_level_id = args.threat
-        # event.analysis = 0
+        # Explicit arguments win over the defaults of the config file
+        config = self.misp_config or {}
+        if distribution is None:
+            distribution = config.get("distribution")
+        if tags is None:
+            tags = config.get("tags")
+        tags = list(tags or [])
+
+        if distribution is not None:
+            distribution = int(distribution)
+            if distribution not in EVENT_DISTRIBUTIONS:
+                raise ValueError(
+                    f"Invalid distribution {distribution}, expected one of {sorted(EVENT_DISTRIBUTIONS)}"
+                )
+            event.distribution = distribution
+
+        for tag in tags:
+            event.add_tag(tag)
 
         if not self.offline and self.misp:
             event = check_misp_response(
                 self.misp.add_event(event, pythonify=True), "Creating the MISP event"
             )
+
+            # MISP drops the tags the user is not allowed to create or attach
+            missing_tags = set(tags) - {tag.name for tag in event.tags}
+            if missing_tags:
+                logger.warning(
+                    f"Tags not applied by MISP (unknown or not permitted): {sorted(missing_tags)}"
+                )
+
+            effective = int(event.distribution)
+            label = EVENT_DISTRIBUTIONS.get(effective, "unknown")
+            if distribution is None:
+                # Decompiled code is about to be pushed: make the audience explicit
+                logger.warning(
+                    f"No distribution configured, the event uses the MISP server default: {effective} ({label})"
+                )
+            else:
+                logger.info(f"Event distribution: {effective} ({label})")
 
         if create_file_objects and HAS_FILE_OBJECTS:
             self.create_file_objects(event, ghidraProgram)
@@ -566,6 +608,14 @@ class PyMISPGhidra:
                     try:
                         target_obj = functions_objects_dict[called_func]
 
+                        # Already there when the function was exported before
+                        if any(
+                            ref.referenced_uuid == target_obj.uuid
+                            and ref.relationship_type == "calls"
+                            for ref in func_obj.references
+                        ):
+                            continue
+
                         # Create the reference locally on the object
                         # PyMISP objects have an 'add_reference' method
                         func_obj.add_reference(
@@ -597,6 +647,48 @@ class PyMISPGhidra:
 
         return
 
+    def _index_function_objects(self, event):
+        """ghidra-function objects already in the event, by entrypoint address."""
+        index = {}
+        for obj in getattr(event, "objects", None) or []:
+            if obj.name != "ghidra-function":
+                continue
+            entry = obj.get_attributes_by_relation("entrypoint-address")
+            if not entry:
+                continue
+            try:
+                index.setdefault(int(entry[0].value), []).append(obj)
+            except (TypeError, ValueError):
+                continue
+        return index
+
+    def _find_existing_object(self, func, index):
+        """
+        Object of the event that already describes this function, else None.
+        An event can hold functions of several programs, so the address alone
+        is not enough: the FID hash must match too, or the name when one side
+        has no hash (functions too small to be hashed).
+        """
+        candidates = index.get(func.getEntryPoint().getOffset())
+        if not candidates:
+            return None
+
+        full_hash = None
+        hash_function = self.FIDservice.hashFunction(func)
+        if hash_function:
+            full_hash = Long.toHexString(hash_function.getFullHash())
+
+        for obj in candidates:
+            obj_hash = obj.get_attributes_by_relation("fid-fh-hash")
+            if full_hash and obj_hash:
+                if str(obj_hash[0].value).lower() == str(full_hash).lower():
+                    return obj
+                continue
+            name = obj.get_attributes_by_relation("function-name")
+            if name and name[0].value == func.getName():
+                return obj
+        return None
+
     def add_object_from_functions(
         self, functions, event, call_tree=True, limit=OBJECT_CREATION_LIMIT
     ):
@@ -605,6 +697,10 @@ class PyMISPGhidra:
 
         count = 0
         fail_count = 0
+
+        # Functions already exported to this event are not added a second time
+        existing_index = self._index_function_objects(event)
+        self.skipped_existing = 0
 
         if functions is not None:
             self.monitor.setMessage(
@@ -623,12 +719,25 @@ class PyMISPGhidra:
                 self.monitor.setProgress(count)
 
             try:
+                existing = self._find_existing_object(func, existing_index)
+                if existing is not None:
+                    # Keep it in the mapping so the call tree still links to it
+                    functions_objects_dict[func] = existing
+                    self.skipped_existing += 1
+                    logger.info(
+                        f"{func.getName()} is already in the event, skipping (object {existing.uuid})"
+                    )
+                    continue
+
                 # Step 1: Create the objects locally
                 obj = self._create_object_from_function(func)
 
                 event.add_object(obj)
 
                 functions_objects_dict[func] = obj
+                existing_index.setdefault(
+                    func.getEntryPoint().getOffset(), []
+                ).append(obj)
                 count += 1
 
             except Exception as e:
@@ -638,8 +747,8 @@ class PyMISPGhidra:
 
         self.monitor.setIndeterminate(True)
 
-        # Step 2: Push to MISP
-        if not self.offline and self.misp:
+        # Step 2: Push to MISP (nothing to push when every function was already there)
+        if not self.offline and self.misp and count:
             # Let failures propagate: the caller must not report a success
             self.monitor.setMessage(f"Pushing {count} objects to MISP...")
             logger.info(f"Pushing {count} objects to MISP...")
@@ -686,3 +795,78 @@ class PyMISPGhidra:
             return f"offline-event:{uuid}"
 
         return f"{self.misp_config['url']}/events/view/{uuid}"
+
+    def get_fid_hashes(self, func):
+        """FID (full, specific) hashes of a function as hex strings, or (None, None)."""
+        hash_function = self.FIDservice.hashFunction(func)
+        if not hash_function:
+            return None, None
+        return (
+            str(Long.toHexString(hash_function.getFullHash())),
+            str(Long.toHexString(hash_function.getSpecificHash())),
+        )
+
+    def find_functions_in_misp(self, hashes, exclude_event_uuids=(), chunk_size=200):
+        """
+        Look FID hashes up in MISP, a chunk of values per request.
+
+        Returns {hash: [match]} where a match describes a ghidra-function object
+        holding that hash: relation (fid-fh-hash / fid-fx-hash), name, object_id,
+        event_id, event_uuid and event_info.
+        """
+        hashes = sorted({h for h in hashes if h})
+        exclude = set(exclude_event_uuids)
+        found = []
+
+        for start in range(0, len(hashes), chunk_size):
+            if self.monitor.isCancelled():
+                exit()
+            result = check_misp_response(
+                self.misp.search(
+                    controller="attributes",
+                    value=hashes[start : start + chunk_size],
+                    type_attribute="hex",
+                ),
+                "Searching function hashes in MISP",
+            )
+            for attr in result.get("Attribute", []):
+                event = attr.get("Event") or {}
+                if attr.get("object_relation") not in ("fid-fh-hash", "fid-fx-hash"):
+                    continue
+                if not attr.get("object_id") or event.get("uuid") in exclude:
+                    continue
+                found.append(
+                    {
+                        "hash": str(attr["value"]).lower(),
+                        "relation": attr["object_relation"],
+                        "object_id": str(attr["object_id"]),
+                        "event_id": str(attr["event_id"]),
+                        "event_uuid": event.get("uuid"),
+                        "event_info": event.get("info", ""),
+                        "name": None,
+                    }
+                )
+
+        # The name of a matched function is another attribute of the same object
+        names = {}
+        event_ids = sorted({m["event_id"] for m in found})
+        for start in range(0, len(event_ids), chunk_size):
+            if self.monitor.isCancelled():
+                exit()
+            result = check_misp_response(
+                self.misp.search(
+                    controller="attributes",
+                    eventid=event_ids[start : start + chunk_size],
+                    object_relation="function-name",
+                ),
+                "Fetching matched function names from MISP",
+            )
+            for attr in result.get("Attribute", []):
+                if attr.get("object_relation") == "function-name":
+                    names[str(attr.get("object_id"))] = attr["value"]
+
+        matches = {}
+        for match in found:
+            match["name"] = names.get(match["object_id"])
+            matches.setdefault(match["hash"], []).append(match)
+        return matches

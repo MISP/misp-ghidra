@@ -121,6 +121,23 @@ if __name__ == "__main__":
         help="Output directory for the offline JSON file",
     )
 
+    parser.add_argument(
+        "--distribution",
+        type=int,
+        choices=[0, 1, 2, 3],
+        default=None,
+        help="Distribution of the event created: 0 your organisation only, 1 this community only, "
+        "2 connected communities, 3 all communities. Defaults to the config file, then to the MISP server default",
+    )
+
+    parser.add_argument(
+        "--tag",
+        dest="tags",
+        action="append",
+        default=None,
+        help="Tag to add to the event created (repeatable), e.g. tlp:amber. Defaults to the config file",
+    )
+
     # 3. Get Ghidra's arguments and parse them
     # Note: we pass getScriptArgs() specifically so argparse doesn't look at sys.argv
     args_list = getScriptArgs()
@@ -156,6 +173,8 @@ if __name__ == "__main__":
         extend_event=args.extend_event,
         offline=args.offline,
         out_dir=args.out_dir,
+        distribution=args.distribution,
+        tags=args.tags,
     )
 
     end = time.time()
