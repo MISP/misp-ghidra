@@ -45,16 +45,15 @@ Check the [`/test/`](/test/) directory bash scripts for more examples.
 ```bash
 pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
     -import ${BINARY_PATH} \
-    -postScript ghidra_scripts/ghidra-functions-to-MISP.py \
+    -postScript headless_scripts/ghidra-functions-to-MISP.py \
     --event-uuid ${EVENT_UUID_EXISTING} \
     --function-address ${FUNCTION_ADDRESS}
 ```
 ## Add object to new event in MISP
 ```bash
-pyghidra \
 pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
     -import ${BINARY_PATH} \
-    -postScript ghidra_scripts/ghidra-functions-to-MISP.py \
+    -postScript headless_scripts/ghidra-functions-to-MISP.py \
     --new-event \
     --function-address ${FUNCTION_ADDRESS}
 ```
@@ -63,7 +62,7 @@ pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
 ```bash
 pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
     -import ${BINARY_PATH} \
-    -postScript ghidra_scripts/ghidra-functions-to-MISP.py \
+    -postScript headless_scripts/ghidra-functions-to-MISP.py \
     --new-event \
     --all-functions
 ```
@@ -77,7 +76,7 @@ You can filter on which functions to send based on function types (import, thunk
 ```bash
 pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
     -import ${BINARY_PATH} \
-    -postScript ghidra_scripts/ghidra-functions-to-MISP.py \
+    -postScript headless_scripts/ghidra-functions-to-MISP.py \
     --new-event \
     --all-functions \
     --name-include "entry" \
