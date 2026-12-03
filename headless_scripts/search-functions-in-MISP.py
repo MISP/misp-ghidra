@@ -104,6 +104,9 @@ if __name__ == "__main__":
     # Note: we pass getScriptArgs() specifically so argparse doesn't look at sys.argv
     args = parser.parse_args(getScriptArgs())
 
+    if not args.all_functions and not args.func_addresses:
+        parser.error("no function selected: pass --all-functions or -a ADDRESS")
+
     if args.ignored_functions is None:
         args.ignored_functions = ["thunk"]
 
