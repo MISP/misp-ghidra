@@ -686,3 +686,78 @@ class PyMISPGhidra:
             return f"offline-event:{uuid}"
 
         return f"{self.misp_config['url']}/events/view/{uuid}"
+
+    def get_fid_hashes(self, func):
+        """FID (full, specific) hashes of a function as hex strings, or (None, None)."""
+        hash_function = self.FIDservice.hashFunction(func)
+        if not hash_function:
+            return None, None
+        return (
+            str(Long.toHexString(hash_function.getFullHash())),
+            str(Long.toHexString(hash_function.getSpecificHash())),
+        )
+
+    def find_functions_in_misp(self, hashes, exclude_event_uuids=(), chunk_size=200):
+        """
+        Look FID hashes up in MISP, a chunk of values per request.
+
+        Returns {hash: [match]} where a match describes a ghidra-function object
+        holding that hash: relation (fid-fh-hash / fid-fx-hash), name, object_id,
+        event_id, event_uuid and event_info.
+        """
+        hashes = sorted({h for h in hashes if h})
+        exclude = set(exclude_event_uuids)
+        found = []
+
+        for start in range(0, len(hashes), chunk_size):
+            if self.monitor.isCancelled():
+                exit()
+            result = check_misp_response(
+                self.misp.search(
+                    controller="attributes",
+                    value=hashes[start : start + chunk_size],
+                    type_attribute="hex",
+                ),
+                "Searching function hashes in MISP",
+            )
+            for attr in result.get("Attribute", []):
+                event = attr.get("Event") or {}
+                if attr.get("object_relation") not in ("fid-fh-hash", "fid-fx-hash"):
+                    continue
+                if not attr.get("object_id") or event.get("uuid") in exclude:
+                    continue
+                found.append(
+                    {
+                        "hash": str(attr["value"]).lower(),
+                        "relation": attr["object_relation"],
+                        "object_id": str(attr["object_id"]),
+                        "event_id": str(attr["event_id"]),
+                        "event_uuid": event.get("uuid"),
+                        "event_info": event.get("info", ""),
+                        "name": None,
+                    }
+                )
+
+        # The name of a matched function is another attribute of the same object
+        names = {}
+        event_ids = sorted({m["event_id"] for m in found})
+        for start in range(0, len(event_ids), chunk_size):
+            if self.monitor.isCancelled():
+                exit()
+            result = check_misp_response(
+                self.misp.search(
+                    controller="attributes",
+                    eventid=event_ids[start : start + chunk_size],
+                    object_relation="function-name",
+                ),
+                "Fetching matched function names from MISP",
+            )
+            for attr in result.get("Attribute", []):
+                if attr.get("object_relation") == "function-name":
+                    names[str(attr.get("object_id"))] = attr["value"]
+
+        matches = {}
+        for match in found:
+            match["name"] = names.get(match["object_id"])
+            matches.setdefault(match["hash"], []).append(match)
+        return matches

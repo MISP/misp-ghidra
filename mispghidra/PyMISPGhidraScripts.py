@@ -24,12 +24,20 @@ from mispghidra.PyMISPGhidraIOHandler import PyMISPGhidraIOHandler
 
 from ghidra.program.flatapi import FlatProgramAPI
 from ghidra.program.model.block import BasicBlockModel
+from ghidra.program.model.symbol import SourceType
 from ghidra.util.task import TaskMonitor
 from java.util import ArrayList
 
 import time, logging
 
 logger = logging.getLogger(__name__)
+
+# Names Ghidra gives by default: they carry no information worth importing
+DEFAULT_NAME_RE = re.compile(r"^(thunk_)?(FUN|SUB|LAB|DAT|UNK)_[0-9a-fA-F]+$")
+
+# Prefix of the plate comment lines written by search_functions_in_misp
+MISP_COMMENT_PREFIX = "MISP: "
+MISP_COMMENT_MAX_MATCHES = 5
 
 
 # This function can be called by headless and GUI scripts
@@ -194,9 +202,19 @@ def search_functions_in_misp(
     name_include=None,
     name_exclude=None,
     min_blocks=0,
+    apply=True,
+    rename=True,
+    include_own_events=False,
 ):
+    """
+    Look the FID hashes of the selected functions up in MISP and bring the
+    matches back into Ghidra: a plate comment and a bookmark on each matched
+    function, and the matched name on functions that still have a default name.
 
-    # TODO This function is experimental, needs to be optimized
+    apply=False only reports the matches. rename=False keeps every name.
+    Events holding this program (same sha256) are ignored unless
+    include_own_events is set. Returns one dict per matched function.
+    """
     isHeadless = state.getTool() is None
     selectedProgram = state.getCurrentProgram()
 
@@ -237,59 +255,127 @@ def search_functions_in_misp(
         IOHandler=IOHandler,
     )
 
-    monitor.initialize(
-        len(funcs), f"Looking for function hashes for {len(funcs)} functions..."
-    )
+    monitor.initialize(len(funcs), f"Hashing {len(funcs)} functions...")
 
+    # 1. FID hashes of the selected functions (no decompilation needed)
+    hashed = []
     for i, func in enumerate(funcs):
         if monitor.isCancelled():
             exit()
-
         monitor.setProgress(i)
-        # 1. Extract the info from the current function
         try:
-            func_infos = mispGhidra.get_function_infos(func=func)
+            full_hash, specific_hash = mispGhidra.get_fid_hashes(func)
         except Exception as e:
             logger.warning(f"Skipping function {func.getName()}: {e}")
             continue
+        if full_hash:
+            hashed.append((func, full_hash.lower(), specific_hash.lower()))
 
-        # 2. Prepare our search criteria
-        search_terms = []
-        if func_infos.get("fid-fh-hash"):
-            search_terms.append(func_infos["fid-fh-hash"])
-        if func_infos.get("fid-fx-hash"):
-            search_terms.append(func_infos["fid-fx-hash"])
-        if func_infos.get("bsim-vector"):
-            search_terms.append(func_infos["bsim-vector"])
+    # 2. One search for all of them, leaving out the events of this very program
+    own_events = set()
+    if not include_own_events:
+        own_events = {event["uuid"] for event in mispGhidra.get_existing_events()}
 
-        # 3. Perform the search in MISP
-        for term in search_terms:
-            if monitor.isCancelled():
-                exit()
+    monitor.setIndeterminate(True)
+    monitor.setMessage(f"Searching {len(hashed)} functions in MISP...")
+    try:
+        matches = mispGhidra.find_functions_in_misp(
+            [h for _, full_hash, specific_hash in hashed for h in (full_hash, specific_hash)],
+            exclude_event_uuids=own_events,
+        )
+    except Exception as e:
+        IOHandler.handle_exception_message(e, "Error searching functions in MISP")
 
-            logger.info(f"Searching MISP for attribute: {term}...")
+    # 3. Report the matches and bring them back into Ghidra
+    results = []
+    renamed = 0
+    for func, full_hash, specific_hash in hashed:
+        specific = [
+            m for m in matches.get(specific_hash, []) if m["relation"] == "fid-fx-hash"
+        ]
+        full = [m for m in matches.get(full_hash, []) if m["relation"] == "fid-fh-hash"]
+        if not specific and not full:
+            continue
 
-            search_result = mispGhidra.misp.search(
-                controller="attributes", value=term, pythonify=True
+        # The specific hash also covers operand values: prefer it when it matched
+        best = specific or full
+        seen = set()
+        ordered = []
+        for match in specific + full:
+            if match["object_id"] not in seen:
+                seen.add(match["object_id"])
+                ordered.append(match)
+
+        names = []
+        for match in best:
+            name = match["name"]
+            if name and not DEFAULT_NAME_RE.match(name) and name not in names:
+                names.append(name)
+
+        result = {
+            "function": func.getName(),
+            "address": func.getEntryPoint().toString(),
+            "matches": ordered,
+            "names": names,
+            "renamed_to": None,
+        }
+        results.append(result)
+        logger.info(
+            f"MATCH: {result['function']} at {result['address']}: {len(ordered)} object(s) "
+            f"in event(s) {sorted({m['event_id'] for m in ordered})}, names {names}"
+        )
+
+        if not apply:
+            continue
+
+        try:
+            entry = func.getEntryPoint()
+
+            # Plate comment: replace the lines of a previous run, keep the rest
+            lines = [
+                line
+                for line in (interpreter.getPlateComment(entry) or "").split("\n")
+                if line and not line.startswith(MISP_COMMENT_PREFIX)
+            ]
+            for match in ordered[:MISP_COMMENT_MAX_MATCHES]:
+                lines.append(
+                    f"{MISP_COMMENT_PREFIX}{match['name'] or '?'} [{match['relation']}] "
+                    f"event {match['event_id']} \"{match['event_info'][:60]}\" "
+                    f"{mispGhidra.get_misp_url(match['event_uuid'])}"
+                )
+            if len(ordered) > MISP_COMMENT_MAX_MATCHES:
+                lines.append(
+                    f"{MISP_COMMENT_PREFIX}... and {len(ordered) - MISP_COMMENT_MAX_MATCHES} more match(es)"
+                )
+            interpreter.setPlateComment(entry, "\n".join(lines))
+
+            interpreter.createBookmark(
+                entry,
+                "MISP",
+                f"{len(ordered)} match(es) in MISP" + (f": {', '.join(names)}" if names else ""),
             )
 
-            if search_result:
-                for attribute in search_result:
-                    # Logic for what to do when a match is found
-                    # (e.g., link the current event to the found event)
-                    event_id = attribute.event_id
-                    parent_id = attribute.Object["id"]
-                    parent_obj = mispGhidra.misp.get_object(parent_id, True)
+            # Only name what the analyst has not named, and only when MISP agrees on one name
+            if (
+                rename
+                and len(names) == 1
+                and not func.isThunk()
+                and func.getSymbol().getSource() == SourceType.DEFAULT
+            ):
+                func.setName(names[0], SourceType.IMPORTED)
+                result["renamed_to"] = names[0]
+                renamed += 1
+                logger.info(f"Renamed {result['function']} to {names[0]}")
+        except Exception as e:
+            logger.error(f"Failed to apply MISP matches to {func.getName()}: {e}")
 
-                    name = parent_obj.get_attributes_by_relation("function-name")
-                    logger.info(
-                        f"MATCH FOUND: Function {func_infos['function-name']} matches {term} Attribute in Event {event_id} with name {name}"
-                    )
+    action = "reported only" if not apply else f"{renamed} renamed, comments and bookmarks added"
+    IOHandler.handle_message(
+        f"Searched {len(hashed)} hashed function(s) out of {len(funcs)} in MISP: "
+        f"{len(results)} matched ({action})."
+    )
 
-                    # Optional: Add a tag or a relationship if you find a match
-                    # mispGhidra.add_tag_to_current_event(tag=f"matches-event-{event_id}")
-            else:
-                logger.info(f"No match found for {term}")
+    return results
 
 
 def create_call_tree(state, interpreter, monitor, event_uuid=None):
