@@ -45,8 +45,6 @@ if __name__ == "__main__":
         "--include",
         dest="included_functions",
         action="append",
-        # No list default here: "append" would add to it instead of replacing it,
-        # turning --include into a no-op. The default is applied after parsing.
         default=None,
         choices=functions_types_choices,
         help="Function types to export (repeatable). Defaults to all types",
