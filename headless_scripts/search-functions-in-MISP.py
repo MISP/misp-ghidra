@@ -1,5 +1,5 @@
 # Search functions in MISP by FID hash and annotate the matches in Ghidra
-# @author Thomas Caillet @rdmmf
+# @author debugactiveprocess
 # @category MISP.Headless
 # @keybinding
 # @menupath
