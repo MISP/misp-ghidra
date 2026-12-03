@@ -566,6 +566,14 @@ class PyMISPGhidra:
                     try:
                         target_obj = functions_objects_dict[called_func]
 
+                        # Already there when the function was exported before
+                        if any(
+                            ref.referenced_uuid == target_obj.uuid
+                            and ref.relationship_type == "calls"
+                            for ref in func_obj.references
+                        ):
+                            continue
+
                         # Create the reference locally on the object
                         # PyMISP objects have an 'add_reference' method
                         func_obj.add_reference(
@@ -597,6 +605,48 @@ class PyMISPGhidra:
 
         return
 
+    def _index_function_objects(self, event):
+        """ghidra-function objects already in the event, by entrypoint address."""
+        index = {}
+        for obj in getattr(event, "objects", None) or []:
+            if obj.name != "ghidra-function":
+                continue
+            entry = obj.get_attributes_by_relation("entrypoint-address")
+            if not entry:
+                continue
+            try:
+                index.setdefault(int(entry[0].value), []).append(obj)
+            except (TypeError, ValueError):
+                continue
+        return index
+
+    def _find_existing_object(self, func, index):
+        """
+        Object of the event that already describes this function, else None.
+        An event can hold functions of several programs, so the address alone
+        is not enough: the FID hash must match too, or the name when one side
+        has no hash (functions too small to be hashed).
+        """
+        candidates = index.get(func.getEntryPoint().getOffset())
+        if not candidates:
+            return None
+
+        full_hash = None
+        hash_function = self.FIDservice.hashFunction(func)
+        if hash_function:
+            full_hash = Long.toHexString(hash_function.getFullHash())
+
+        for obj in candidates:
+            obj_hash = obj.get_attributes_by_relation("fid-fh-hash")
+            if full_hash and obj_hash:
+                if str(obj_hash[0].value).lower() == str(full_hash).lower():
+                    return obj
+                continue
+            name = obj.get_attributes_by_relation("function-name")
+            if name and name[0].value == func.getName():
+                return obj
+        return None
+
     def add_object_from_functions(
         self, functions, event, call_tree=True, limit=OBJECT_CREATION_LIMIT
     ):
@@ -605,6 +655,10 @@ class PyMISPGhidra:
 
         count = 0
         fail_count = 0
+
+        # Functions already exported to this event are not added a second time
+        existing_index = self._index_function_objects(event)
+        self.skipped_existing = 0
 
         if functions is not None:
             self.monitor.setMessage(
@@ -623,12 +677,25 @@ class PyMISPGhidra:
                 self.monitor.setProgress(count)
 
             try:
+                existing = self._find_existing_object(func, existing_index)
+                if existing is not None:
+                    # Keep it in the mapping so the call tree still links to it
+                    functions_objects_dict[func] = existing
+                    self.skipped_existing += 1
+                    logger.info(
+                        f"{func.getName()} is already in the event, skipping (object {existing.uuid})"
+                    )
+                    continue
+
                 # Step 1: Create the objects locally
                 obj = self._create_object_from_function(func)
 
                 event.add_object(obj)
 
                 functions_objects_dict[func] = obj
+                existing_index.setdefault(
+                    func.getEntryPoint().getOffset(), []
+                ).append(obj)
                 count += 1
 
             except Exception as e:
@@ -638,8 +705,8 @@ class PyMISPGhidra:
 
         self.monitor.setIndeterminate(True)
 
-        # Step 2: Push to MISP
-        if not self.offline and self.misp:
+        # Step 2: Push to MISP (nothing to push when every function was already there)
+        if not self.offline and self.misp and count:
             # Let failures propagate: the caller must not report a success
             self.monitor.setMessage(f"Pushing {count} objects to MISP...")
             logger.info(f"Pushing {count} objects to MISP...")

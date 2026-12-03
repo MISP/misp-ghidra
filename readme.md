@@ -49,6 +49,8 @@ pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
     --event-uuid ${EVENT_UUID_EXISTING} \
     --function-address ${FUNCTION_ADDRESS}
 ```
+
+Exporting to an event again is safe: a function already in the event (same entrypoint address and FID hash) is skipped, and call relations that already exist are not added twice. To refresh a function whose name or code changed, delete its object in MISP first.
 ## Add object to new event in MISP
 ```bash
 pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \

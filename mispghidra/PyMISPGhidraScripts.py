@@ -148,6 +148,10 @@ def functions_to_misp(
             shown += ", ..."
         summary += f" ({fail_count} failed: {shown})"
 
+    skipped = getattr(mispGhidra, "skipped_existing", 0)
+    if skipped:
+        summary += f", {skipped} already in the event skipped"
+
     if is_offline:
         try:
             if out_dir is None:
