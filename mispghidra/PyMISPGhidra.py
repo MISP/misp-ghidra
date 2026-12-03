@@ -1,4 +1,3 @@
-from tempfile import template
 from pyghidra import get_current_interpreter
 import toml, os, sys, json, io
 
@@ -21,7 +20,6 @@ from ghidra.app.decompiler.flatapi import FlatDecompilerAPI
 from ghidra.program.model.listing import CodeUnit
 from ghidra.program.model.symbol import SymbolType
 
-global OBJECT_CREATION_LIMIT
 OBJECT_CREATION_LIMIT = 100000
 
 import logging
@@ -197,9 +195,10 @@ class PyMISPGhidra:
             search_result = self.misp.search(
                 controller="attributes", type_attribute="sha256", value=sha256
             )
-            attributes = search_result["Attribute"]
+            attributes = search_result.get("Attribute", [])
             if len(attributes) < 1:
-                raise Exception()
+                logger.info(f"No MISP attributes found for sha256 {sha256}")
+                return events
 
             # Unique events
             events = list(
@@ -214,8 +213,8 @@ class PyMISPGhidra:
 
                 logger.info(f"found:event:uuid:{event_id}")
                 logger.info(self.get_misp_url(event_id))
-        except:
-            pass
+        except Exception as e:
+            logger.warning(f"Failed to search MISP for existing events: {e}")
 
         return events
 
@@ -351,19 +350,31 @@ class PyMISPGhidra:
             fx_hex = Long.toHexString(fx)
 
         # BSIM Vector
-        signature = self.decompiler.generateSignatures(func, True, 10, None)
-        vector_csv = ",".join(
-            [format(f & 0xFFFFFFFF, "08x") for f in signature.features]
-        )
+        vector_csv = None
+        try:
+            signature = self.decompiler.generateSignatures(func, True, 10, None)
+            if signature is not None and signature.features:
+                vector_csv = ",".join(
+                    [format(f & 0xFFFFFFFF, "08x") for f in signature.features]
+                )
+        except Exception as e:
+            logger.warning(
+                f"Failed to generate BSIM vector for {func.getName()}: {e}"
+            )
 
         # Decompilation logic
-        decomp_results = self.decompiler.decompileFunction(func, 30, self.monitor)
         try:
-            decomp_func = decomp_results.getDecompiledFunction()
-            fn_sig = decomp_func.getSignature()
-            fn_code = decomp_func.getC()
-        except:
-            logger.info("There was an error in decompilation!")
+            decomp_results = self.decompiler.decompileFunction(func, 30, self.monitor)
+            decomp_func = (
+                decomp_results.getDecompiledFunction() if decomp_results else None
+            )
+            if decomp_func is not None:
+                fn_sig = decomp_func.getSignature()
+                fn_code = decomp_func.getC()
+        except Exception as e:
+            logger.info(
+                f"There was an error in decompilation for {func.getName()}: {e}"
+            )
 
         calling_convention = (
             str(func.getCallingConventionName())
@@ -438,7 +449,8 @@ class PyMISPGhidra:
             ghidra_function.add_attribute("fid-fh-hash", value=info["fid-fh-hash"])
             ghidra_function.add_attribute("fid-fx-hash", value=info["fid-fx-hash"])
 
-        ghidra_function.add_attribute("bsim-vector", value=info["bsim-vector"])
+        if info["bsim-vector"]:
+            ghidra_function.add_attribute("bsim-vector", value=info["bsim-vector"])
 
         if info["decompiled-function"]:
             ghidra_function.add_attribute(

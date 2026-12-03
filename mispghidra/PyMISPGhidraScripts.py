@@ -247,7 +247,11 @@ def search_functions_in_misp(
 
         monitor.setProgress(i)
         # 1. Extract the info from the current function
-        func_infos = mispGhidra.get_function_infos(func=func)
+        try:
+            func_infos = mispGhidra.get_function_infos(func=func)
+        except Exception as e:
+            logger.warning(f"Skipping function {func.getName()}: {e}")
+            continue
 
         # 2. Prepare our search criteria
         search_terms = []
@@ -318,9 +322,9 @@ def create_call_tree(state, interpreter, monitor, event_uuid=None):
         # No UUID provided, use sha256 search
         search_events = mispGhidra.get_existing_events()
 
-        if search_events == None:
+        if not search_events:
             IOHandler.handle_exception_message(
-                "Couldn't find event in MISP with program sha256",
+                ValueError("Couldn't find event in MISP with program sha256"),
                 "Error retrieving event",
             )
 
