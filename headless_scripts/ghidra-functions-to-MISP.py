@@ -33,7 +33,7 @@ if __name__ == "__main__":
     )
     parser.add_argument("--event-uuid", type=str, default=None)
 
-    functions_types_choices = ["import", "export", "thunk", "internal"]
+    functions_types_choices = ["import", "thunk", "internal"]
     parser.add_argument(
         "--ignore",
         dest="ignored_functions",

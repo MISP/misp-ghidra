@@ -72,7 +72,7 @@ pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
 
 This is still a work in progress.
 
-You can filter on which functions to send based on function types (thunk, internal, external, internal) and function names (regex)
+You can filter on which functions to send based on function types (import, thunk, internal) and function names (regex)
 
 ```bash
 pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
@@ -86,12 +86,15 @@ pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
     --new-event \
 ```
 
-### Thunks and imports
+### Function types
 
-Function types used by the filters:
+Each function gets one of `import` / `internal`, plus `thunk` if it is a thunk:
 
- - `thunk`: any thunk function, internal or to an external function
- - `import`: a thunk to an external library function
+ - `import`: resolves to an external library function (e.g. PLT stub), exported with `function-scope` = import
+ - `internal`: anything else
+ - `thunk`: any thunk function
+
+`--include` keeps a function if one of its types is listed, `--ignore` drops it if one is. `export` is not supported.
 
 ```
  test_ssl.elf                                 libc.so.6
@@ -105,6 +108,18 @@ Function types used by the filters:
 │ puts@plt             │────────────────────────────┘
 │ thunk + import       │
 └──────────────────────┘
+```
+
+Functions kept on `test_ssl.elf` (21 functions), per `--include` value:
+
+```
+function          types              import  internal  thunk  internal+thunk
+----------------  -----------------  ------  --------  -----  ---------------
+puts@plt  x12     {thunk, import}    keep    drop      keep   keep
+frame_dummy x1    {thunk, internal}  drop    keep      keep   keep
+main, parse x8    {internal}         drop    keep      drop   keep
+                                     ------  --------  -----  ---------------
+                                     12      9         13     21
 ```
 
 # In MISP

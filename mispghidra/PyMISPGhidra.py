@@ -64,6 +64,24 @@ def check_misp_response(response, action):
     return response
 
 
+def external_location(func):
+    """External location a function resolves to (itself or through its thunk chain), else None."""
+    target = func.getThunkedFunction(True) if func.isThunk() else func
+    return target.getExternalLocation() if target else None
+
+
+def classify(func):
+    """
+    Function types used by the filters and the function-scope attribute:
+    thunk (any thunk), import (resolves to an external location),
+    internal (everything that is not an import). A function can have two types.
+    """
+    types = {"internal"} if external_location(func) is None else {"import"}
+    if func.isThunk():
+        types.add("thunk")
+    return types
+
+
 class PyMISPGhidra:
 
     def __init__(
@@ -313,14 +331,9 @@ class PyMISPGhidra:
 
         scope = "internal"
 
-        # Handle External/Thunk logic
-        if func.isThunk():
-            thunked = func.getThunkedFunction(True)
-            if thunked and thunked.getExternalLocation():
-                ext_lib = thunked.getExternalLocation().getLibraryName()
-                scope = "import"
-        elif func.getExternalLocation():
-            ext_lib = func.getExternalLocation().getLibraryName()
+        location = external_location(func)
+        if location is not None:
+            ext_lib = location.getLibraryName()
             scope = "import"
 
         symbol = self.interpreter.getSymbolAt(entry_point)

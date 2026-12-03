@@ -19,7 +19,7 @@ importlib.reload(mispghidra)
 importlib.reload(mispghidra.PyMISPGhidra)
 importlib.reload(mispghidra.PyMISPGhidraIOHandler)
 
-from mispghidra.PyMISPGhidra import PyMISPGhidra
+from mispghidra.PyMISPGhidra import PyMISPGhidra, classify
 from mispghidra.PyMISPGhidraIOHandler import PyMISPGhidraIOHandler
 
 from ghidra.program.flatapi import FlatProgramAPI
@@ -44,7 +44,7 @@ def functions_to_misp(
     call_tree=True,
     new_event=False,
     ignored_functions=[],
-    included_functions=["import", "export", "thunk", "internal"],
+    included_functions=["import", "thunk", "internal"],
     name_include=None,
     name_exclude=None,
     min_blocks=0,
@@ -190,7 +190,7 @@ def search_functions_in_misp(
     all_functions=False,
     use_current_selection=False,
     ignored_functions=[],
-    included_functions=["import", "export", "thunk", "internal"],
+    included_functions=["import", "thunk", "internal"],
     name_include=None,
     name_exclude=None,
     min_blocks=0,
@@ -449,21 +449,6 @@ def get_function_selection_addresses(
     return func_addresses
 
 
-def is_import(func):
-    """
-    True for imported functions. The function manager only iterates over
-    non-external functions, so an import is normally seen as a thunk to an
-    external function. Same criteria as the "import" function-scope set by
-    PyMISPGhidra.get_function_infos.
-    """
-    if func.isExternal():
-        return True
-    if func.isThunk():
-        thunked = func.getThunkedFunction(True)
-        return thunked is not None and thunked.getExternalLocation() is not None
-    return False
-
-
 def filter_functions(
     func_addresses,
     name_include,
@@ -490,17 +475,15 @@ def filter_functions(
     # Check functions exist and retrieve them, handle exceptions if they don't
     monitor.setMessage(f"Applying function filters...")
 
-    if "internal" in included_functions:
-        logger.warning("Internal identification is not supported for now")
-
-    if "export" in included_functions:
-        logger.warning("Export identification is not supported for now")
-
-    if "export" in ignored_functions:
-        logger.warning("Export identification is not supported for now")
-
-    if "internal" in ignored_functions:
-        logger.warning("Internal identification is not supported for now")
+    # Warn when the combination of filters can keep no function at all
+    possible_types = [{"thunk", "import"}, {"thunk", "internal"}, {"internal"}]
+    if not any(
+        t & set(included_functions) and not t & set(ignored_functions)
+        for t in possible_types
+    ):
+        logger.warning(
+            f"include {included_functions} / ignore {ignored_functions} exclude every function"
+        )
 
     for func_address in func_addresses:
 
@@ -521,26 +504,11 @@ def filter_functions(
 
             name = func.getName()
 
-            # IGNORED FUNCTION TYPES
-            if "thunk" in ignored_functions and func.isThunk():
-                logger.info(f"ignore thunked {name}")
-                continue
-
-            if "import" in ignored_functions and is_import(func):
-                logger.info(f"ignore import {name}")
-                continue
-
-            # INCLUDED FUNCTION TYPES
-            # An import is usually also a thunk: keep the function as soon as
-            # one of the types it belongs to is included.
-            func_types = set()
-            if func.isThunk():
-                func_types.add("thunk")
-            if is_import(func):
-                func_types.add("import")
-
-            if func_types and not func_types.intersection(included_functions):
-                logger.info(f"not include {'/'.join(sorted(func_types))} {name}")
+            # FUNCTION TYPES: a function is kept if one of its types is included
+            # and none is ignored
+            types = classify(func)
+            if types & set(ignored_functions) or not types & set(included_functions):
+                logger.info(f"filtered out {'/'.join(sorted(types))} {name}")
                 continue
 
             # 1. Exclusion Logic (Skip matches)
