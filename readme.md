@@ -86,6 +86,27 @@ pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
     --new-event \
 ```
 
+### Thunks and imports
+
+Function types used by the filters:
+
+ - `thunk`: any thunk function, internal or to an external function
+ - `import`: a thunk to an external library function
+
+```
+ test_ssl.elf                                 libc.so.6
+┌──────────────────────┐                   ┌──────────────────┐
+│ main()               │                   │ puts()           │
+│ parse()              │                   │ malloc()         │
+└──────────┬───────────┘                   └────────▲─────────┘
+           │ call                                   │
+           ▼                                        │
+┌──────────────────────┐   jmp                      │
+│ puts@plt             │────────────────────────────┘
+│ thunk + import       │
+└──────────────────────┘
+```
+
 # In MISP
 
 misp-ghidra creates by default the objects: 
