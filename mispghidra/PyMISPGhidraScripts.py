@@ -51,6 +51,8 @@ def functions_to_misp(
     extend_event=False,
     offline=False,
     out_dir=None,
+    distribution=None,
+    tags=None,
 ):
 
     isHeadless = state.getTool() is None
@@ -132,6 +134,8 @@ def functions_to_misp(
         IOHandler=IOHandler,
         mispGhidra=mispGhidra,
         offline=is_offline,
+        distribution=distribution,
+        tags=tags,
     )
 
     try:
@@ -359,6 +363,8 @@ def get_event_selection(
     IOHandler,
     mispGhidra,
     offline=False,
+    distribution=None,
+    tags=None,
 ):
     if offline:
         new_event = True
@@ -389,7 +395,9 @@ def get_event_selection(
             )
     if new_event:
         new_event_name = f"Ghidra Exported Event from {state.currentProgram.getName()}"
-        event = mispGhidra.create_empty_event(new_event_name)
+        event = mispGhidra.create_empty_event(
+            new_event_name, distribution=distribution, tags=tags
+        )
     else:
         event_uuid = IOHandler.handle_event_uuid(event_uuid)
 
@@ -405,7 +413,10 @@ def get_event_selection(
                 f"Extended Ghidra Exported Event from {state.currentProgram.getName()}"
             )
             event = mispGhidra.create_empty_event(
-                new_event_name, extends_uuid=event.uuid
+                new_event_name,
+                extends_uuid=event.uuid,
+                distribution=distribution,
+                tags=tags,
             )
     return event
 

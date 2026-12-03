@@ -14,3 +14,13 @@ ssl = true
 
 # Enable
 enable = true
+
+# Defaults for the events created by misp-ghidra (optional).
+# Exported functions include their decompiled code: without a distribution here
+# (or --distribution on the command line) the MISP server default applies.
+# 0 = your organisation only, 1 = this community only, 2 = connected communities, 3 = all communities
+# distribution = 0
+
+# Tags added to the events created (they must already exist on the MISP server
+# unless your user is allowed to create tags)
+# tags = ["tlp:amber"]

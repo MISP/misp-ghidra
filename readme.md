@@ -69,6 +69,29 @@ pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
     --all-functions
 ```
 
+## Event distribution and tags
+
+Exported functions include their decompiled code. By default a new event gets the distribution configured as default on the MISP server, which can be "all communities". Set it explicitly, and tag the event, either in `config.toml`:
+
+```toml
+distribution = 0          # 0 your organisation only, 1 this community only, 2 connected communities, 3 all communities
+tags = ["tlp:amber"]
+```
+
+or per run (the command line wins over the config file):
+
+```bash
+pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
+    -import ${BINARY_PATH} \
+    -postScript headless_scripts/ghidra-functions-to-MISP.py \
+    --new-event \
+    --all-functions \
+    --distribution 0 \
+    --tag tlp:amber --tag my-team
+```
+
+These options apply to the events misp-ghidra creates (`--new-event`, `--extend-event`, offline export), not to an existing event passed with `--event-uuid`. When no distribution is set, the one chosen by the server is logged as a warning.
+
 ## Filter on function types and names 
 
 This is still a work in progress.
