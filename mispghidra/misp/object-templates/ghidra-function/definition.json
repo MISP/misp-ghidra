@@ -81,6 +81,7 @@
     "binary-sha256": {
       "description": "SHA-256 of the binary the function was extracted from",
       "misp-attribute": "sha256",
+      "to_ids": false,
       "ui-priority": 0
     },
     "fid-code-unit-size": {
