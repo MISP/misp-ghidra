@@ -487,6 +487,19 @@ class PyMISPGhidra:
             "instruction-count", value=info["instruction-count"]
         )
 
+        # Attributes of the version 2 template, only when the loaded template has them
+        template_attributes = self.ghidra_function_template.get("attributes", {})
+        if "binary-sha256" in template_attributes:
+            sha256 = self.ghidraProgram.getExecutableSHA256()
+            if sha256:
+                ghidra_function.add_attribute("binary-sha256", value=str(sha256))
+        if "fid-code-unit-size" in template_attributes and info["fid-fh-hash"]:
+            fid_hash = self.FIDservice.hashFunction(func)
+            if fid_hash is not None:
+                ghidra_function.add_attribute(
+                    "fid-code-unit-size", value=int(fid_hash.getCodeUnitSize())
+                )
+
         if info["fid-fh-hash"]:
             ghidra_function.add_attribute("fid-fh-hash", value=info["fid-fh-hash"])
             ghidra_function.add_attribute("fid-fx-hash", value=info["fid-fx-hash"])

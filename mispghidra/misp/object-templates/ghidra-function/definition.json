@@ -78,6 +78,17 @@
       "misp-attribute": "text",
       "ui-priority": 0
     },
+    "binary-sha256": {
+      "description": "SHA-256 of the binary the function was extracted from",
+      "misp-attribute": "sha256",
+      "ui-priority": 0
+    },
+    "fid-code-unit-size": {
+      "description": "Number of code units covered by the FunctionID full hash. Small values mean a short function whose hash is likely to collide",
+      "disable_correlation": true,
+      "misp-attribute": "integer",
+      "ui-priority": 0
+    },
     "instruction-count": {
       "description": "Instruction count",
       "disable_correlation": true,
@@ -118,5 +129,5 @@
     "decompiler-id"
   ],
   "uuid": "4679fa5b-a9b4-463a-aaec-1ca563abedde",
-  "version": 1
+  "version": 2
 }
