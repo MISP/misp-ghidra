@@ -76,13 +76,15 @@ def test_binary_sha256_and_code_unit_size_are_exported(exporter):
     assert values(obj, "fid-code-unit-size") == [10]
 
 
-def test_binary_sha256_correlates_but_is_not_an_ids_indicator(exporter):
+def test_binary_sha256_is_neither_correlated_nor_an_ids_indicator(exporter):
+    # The same value is on every function object of an event: correlating it or
+    # flagging it for IDS would repeat it hundreds of times.
     obj = exporter._create_object_from_function(FakeFunction("main", 0x3000))
 
     sha256 = [a for a in obj.attributes if a.object_relation == "binary-sha256"][0]
     assert sha256.type == "sha256"
     assert sha256.to_ids is False
-    assert not sha256.disable_correlation
+    assert sha256.disable_correlation is True
 
 
 def test_code_unit_size_does_not_correlate(exporter):
