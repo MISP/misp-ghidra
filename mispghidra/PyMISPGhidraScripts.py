@@ -61,6 +61,7 @@ def functions_to_misp(
     out_dir=None,
     distribution=None,
     tags=None,
+    decompiled_code=True,
 ):
 
     isHeadless = state.getTool() is None
@@ -101,6 +102,7 @@ def functions_to_misp(
     logger.info("=" * 60)
 
     mispGhidra = PyMISPGhidra(selectedProgram, interpreter, monitor, offline=offline)
+    mispGhidra.include_decompiled = decompiled_code
     is_offline = mispGhidra.offline  # Check if it fell back to offline
 
     IOHandler = PyMISPGhidraIOHandler(
