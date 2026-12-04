@@ -163,3 +163,8 @@ def test_cli_include_and_ignore_are_repeatable(export_cli):
 def test_cli_rejects_unknown_types(export_cli):
     with pytest.raises(SystemExit):
         export_cli("--include", "library")
+
+
+def test_cli_decompiled_code_is_exported_unless_disabled(export_cli):
+    assert export_cli("--all-functions")["decompiled_code"] is True
+    assert export_cli("--all-functions", "--no-decompiled-code")["decompiled_code"] is False
