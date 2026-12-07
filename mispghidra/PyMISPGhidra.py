@@ -8,6 +8,7 @@ from pymisp import PyMISP, MISPObject, MISPEvent, MISPObjectReference
 
 
 from ghidra.feature.fid.service import FidService
+from ghidra.framework import Application
 
 from java.lang import Long
 from java.lang import StringBuffer
@@ -86,6 +87,30 @@ def classify(func):
     if func.isThunk():
         types.add("thunk")
     return types
+
+
+FID_HASH_DIGITS = 16
+
+
+def fid_hash_hex(value, pad=True):
+    """
+    A FunctionID hash (64 bit) as lowercase hex. Padded to 16 digits unless pad is
+    False, which gives the form written by the version 1 template (leading zeros
+    dropped, as Long.toHexString does).
+    """
+    text = format(int(value) & 0xFFFFFFFFFFFFFFFF, "x")
+    return text.zfill(FID_HASH_DIGITS) if pad else text
+
+
+def fid_hash_key(value):
+    """Form used to compare FID hashes whatever their padding or case."""
+    return str(value).strip().lower().lstrip("0") or "0"
+
+
+def fid_hash_forms(value):
+    """The two ways a FID hash can be stored in MISP: without and with leading zeros."""
+    key = fid_hash_key(value)
+    return [key] if len(key) >= FID_HASH_DIGITS else [key, key.zfill(FID_HASH_DIGITS)]
 
 
 class PyMISPGhidra:
@@ -364,10 +389,102 @@ class PyMISPGhidra:
             except Exception as e:
                 logger.error(f"Failed to push file objects to MISP: {e}")
 
+    def _template_has(self, attribute):
+        return attribute in self.ghidra_function_template.get("attributes", {})
+
+    def _pad_fid_hashes(self):
+        """From version 2 of the template on, FID hashes are written with 16 digits."""
+        try:
+            return int(self.ghidra_function_template.get("version", 1)) >= 2
+        except (TypeError, ValueError):
+            return False
+
+    def binary_sha256(self):
+        """SHA-256 of the program, read once per export."""
+        if not hasattr(self, "_binary_sha256"):
+            sha256 = self.ghidraProgram.getExecutableSHA256()
+            self._binary_sha256 = str(sha256) if sha256 else None
+        return self._binary_sha256
+
+    def ghidra_version(self):
+        """Version of the Ghidra application, read once per export."""
+        if not hasattr(self, "_ghidra_version"):
+            try:
+                version = Application.getApplicationVersion()
+                self._ghidra_version = str(version) if version else None
+            except Exception as e:
+                logger.warning(f"Could not read the Ghidra version: {e}")
+                self._ghidra_version = None
+        return self._ghidra_version
+
+    def library_matches(self):
+        """
+        FunctionID library matches of the program: {entry point offset: {"family": [...],
+        "version": [...], "variant": [...]}}, from the FID databases attached to Ghidra.
+        Computed once per export, with the score threshold of the FID analyzer.
+        Empty when no attached database covers the program.
+        """
+        if hasattr(self, "_library_matches"):
+            return self._library_matches
+
+        self._library_matches = {}
+        query = None
+        try:
+            try:
+                from ghidra.feature.fid.db import FidProgramID
+
+                program_id = FidProgramID(self.ghidraProgram, False)
+            except ImportError:
+                # Ghidra versions before FidProgramID select the databases by language
+                program_id = self.ghidraProgram.getLanguage()
+
+            if not self.FIDservice.canProcess(program_id):
+                logger.info("No attached FID database covers this program")
+                return self._library_matches
+
+            query = self.FIDservice.openFidQueryService(program_id, False)
+            results = self.FIDservice.processProgram(
+                self.ghidraProgram,
+                query,
+                self.FIDservice.getDefaultScoreThreshold(),
+                self.monitor,
+            )
+            for result in results:
+                matches = list(result.matches)
+                if not matches:
+                    continue
+                # Several libraries can hold the same function: keep the best score
+                best_score = max(m.getOverallScore() for m in matches)
+                library = {"family": set(), "version": set(), "variant": set()}
+                for match in matches:
+                    if match.getOverallScore() < best_score:
+                        continue
+                    record = match.getLibraryRecord()
+                    for key, value in (
+                        ("family", record.getLibraryFamilyName()),
+                        ("version", record.getLibraryVersion()),
+                        ("variant", record.getLibraryVariant()),
+                    ):
+                        if value:
+                            library[key].add(str(value))
+                self._library_matches[result.function.getEntryPoint().getOffset()] = {
+                    key: sorted(values) for key, values in library.items()
+                }
+            logger.info(
+                f"FID identified {len(self._library_matches)} library function(s)"
+            )
+        except Exception as e:
+            logger.warning(f"FID library identification failed: {e}")
+        finally:
+            if query is not None:
+                query.close()
+        return self._library_matches
+
     def get_function_infos(self, func):
 
         # Initialize all potential conditional values to None
         ext_lib = fh_hex = fx_hex = fn_sig = fn_code = calling_convention = None
+        fid_code_unit_size = None
 
         # Basic Info
         entry_point = func.getEntryPoint()
@@ -388,10 +505,10 @@ class PyMISPGhidra:
         # FID Hashes
         hash_function = self.FIDservice.hashFunction(func)
         if hash_function:
-            fh = hash_function.getFullHash()
-            fx = hash_function.getSpecificHash()
-            fh_hex = Long.toHexString(fh)
-            fx_hex = Long.toHexString(fx)
+            pad = self._pad_fid_hashes()
+            fh_hex = fid_hash_hex(hash_function.getFullHash(), pad)
+            fx_hex = fid_hash_hex(hash_function.getSpecificHash(), pad)
+            fid_code_unit_size = int(hash_function.getCodeUnitSize())
 
         # BSIM Vector
         vector_csv = None
@@ -441,6 +558,7 @@ class PyMISPGhidra:
             "instruction-count": instruction_count,
             "fid-fh-hash": fh_hex,
             "fid-fx-hash": fx_hex,
+            "fid-code-unit-size": fid_code_unit_size,
             "bsim-vector": vector_csv,
             "decompiled-function": fn_code,
             "function-signature": fn_sig,
@@ -488,6 +606,28 @@ class PyMISPGhidra:
         ghidra_function.add_attribute(
             "instruction-count", value=info["instruction-count"]
         )
+
+        # Attributes of the version 2 template, only when the loaded template has them
+        if self._template_has("binary-sha256") and self.binary_sha256():
+            ghidra_function.add_attribute("binary-sha256", value=self.binary_sha256())
+        if self._template_has("ghidra-version") and self.ghidra_version():
+            ghidra_function.add_attribute("ghidra-version", value=self.ghidra_version())
+        if (
+            self._template_has("fid-code-unit-size")
+            and info["fid-fh-hash"]
+            and info.get("fid-code-unit-size") is not None
+        ):
+            ghidra_function.add_attribute(
+                "fid-code-unit-size", value=info["fid-code-unit-size"]
+            )
+        if self._template_has("is-library"):
+            library = self.library_matches().get(func.getEntryPoint().getOffset())
+            if library:
+                ghidra_function.add_attribute("is-library", value=True)
+                for key in ("family", "version", "variant"):
+                    if self._template_has(f"library-{key}"):
+                        for value in library[key]:
+                            ghidra_function.add_attribute(f"library-{key}", value=value)
 
         if info["fid-fh-hash"]:
             ghidra_function.add_attribute("fid-fh-hash", value=info["fid-fh-hash"])
@@ -678,12 +818,13 @@ class PyMISPGhidra:
         full_hash = None
         hash_function = self.FIDservice.hashFunction(func)
         if hash_function:
-            full_hash = Long.toHexString(hash_function.getFullHash())
+            full_hash = fid_hash_hex(hash_function.getFullHash())
 
         for obj in candidates:
             obj_hash = obj.get_attributes_by_relation("fid-fh-hash")
             if full_hash and obj_hash:
-                if str(obj_hash[0].value).lower() == str(full_hash).lower():
+                # Objects written with the version 1 template have no leading zeros
+                if fid_hash_key(obj_hash[0].value) == fid_hash_key(full_hash):
                     return obj
                 continue
             name = obj.get_attributes_by_relation("function-name")
@@ -804,8 +945,8 @@ class PyMISPGhidra:
         if not hash_function:
             return None, None
         return (
-            str(Long.toHexString(hash_function.getFullHash())),
-            str(Long.toHexString(hash_function.getSpecificHash())),
+            fid_hash_hex(hash_function.getFullHash()),
+            fid_hash_hex(hash_function.getSpecificHash()),
         )
 
     def find_functions_in_misp(self, hashes, exclude_event_uuids=(), chunk_size=200):
@@ -820,13 +961,17 @@ class PyMISPGhidra:
         exclude = set(exclude_event_uuids)
         found = []
 
-        for start in range(0, len(hashes), chunk_size):
+        # Events exported with the version 1 template hold the hashes without their
+        # leading zeros, later ones with 16 digits: ask MISP for both forms.
+        values = sorted({form for h in hashes for form in fid_hash_forms(h)})
+
+        for start in range(0, len(values), chunk_size):
             if self.monitor.isCancelled():
                 exit()
             result = check_misp_response(
                 self.misp.search(
                     controller="attributes",
-                    value=hashes[start : start + chunk_size],
+                    value=values[start : start + chunk_size],
                     type_attribute="hex",
                 ),
                 "Searching function hashes in MISP",
@@ -867,8 +1012,14 @@ class PyMISPGhidra:
                 if attr.get("object_relation") == "function-name":
                     names[str(attr.get("object_id"))] = attr["value"]
 
-        matches = {}
+        by_key = {}
         for match in found:
             match["name"] = names.get(match["object_id"])
-            matches.setdefault(match["hash"], []).append(match)
+            by_key.setdefault(fid_hash_key(match["hash"]), []).append(match)
+
+        # Answer under the hashes the caller asked for, whatever form MISP holds
+        matches = {}
+        for h in hashes:
+            if fid_hash_key(h) in by_key:
+                matches[str(h).lower()] = by_key[fid_hash_key(h)]
         return matches
