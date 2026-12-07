@@ -101,6 +101,8 @@ class PyMISPGhidra:
     ):
         self.monitor = monitor
         self.offline = offline
+        # Set to False to leave the decompiled code out of the ghidra-function objects
+        self.include_decompiled = True
 
         # PyMISP parameters
         if disableUrlWarning:
@@ -507,7 +509,7 @@ class PyMISPGhidra:
         if info["bsim-vector"]:
             ghidra_function.add_attribute("bsim-vector", value=info["bsim-vector"])
 
-        if info["decompiled-function"]:
+        if getattr(self, "include_decompiled", True) and info["decompiled-function"]:
             ghidra_function.add_attribute(
                 "decompiled-function", value=info["decompiled-function"]
             )

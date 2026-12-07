@@ -122,6 +122,13 @@ if __name__ == "__main__":
     )
 
     parser.add_argument(
+        "--no-decompiled-code",
+        dest="decompiled_code",
+        action="store_false",
+        help="Do not include the decompiled code in the ghidra-function objects",
+    )
+
+    parser.add_argument(
         "--distribution",
         type=int,
         choices=[0, 1, 2, 3],
@@ -173,6 +180,7 @@ if __name__ == "__main__":
         extend_event=args.extend_event,
         offline=args.offline,
         out_dir=args.out_dir,
+        decompiled_code=args.decompiled_code,
         distribution=args.distribution,
         tags=args.tags,
     )

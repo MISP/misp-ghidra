@@ -92,6 +92,19 @@ pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
 
 These options apply to the events misp-ghidra creates (`--new-event`, `--extend-event`, offline export), not to an existing event passed with `--event-uuid`. When no distribution is set, the one chosen by the server is logged as a warning.
 
+## Export without the decompiled code
+
+The decompiled code is the largest attribute of a `ghidra-function` object and the most sensitive one to share. `--no-decompiled-code` leaves it out: names, hashes, BSIM vector, signature and call tree are still exported, so correlation and the search keep working.
+
+```bash
+pyghidraRun --headless ${PROJECT_PATH} ${PROJECT_NAME} \
+    -import ${BINARY_PATH} \
+    -postScript headless_scripts/ghidra-functions-to-MISP.py \
+    --new-event \
+    --all-functions \
+    --no-decompiled-code
+```
+
 ## Filter on function types and names 
 
 This is still a work in progress.
