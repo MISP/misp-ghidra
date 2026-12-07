@@ -1,5 +1,12 @@
 {
   "attributes": {
+    "binary-sha256": {
+      "description": "SHA-256 of the binary the function was extracted from",
+      "disable_correlation": true,
+      "misp-attribute": "sha256",
+      "to_ids": false,
+      "ui-priority": 0
+    },
     "bsim-signature": {
       "description": "BSIM signature of the vector",
       "misp-attribute": "hex",
@@ -23,7 +30,7 @@
       "ui-priority": 0
     },
     "decompiler-id": {
-      "description": "ghidra's decompiler version used to generate the FID and BSIM hashes.",
+      "description": "Ghidra decompiler version and compiler specification used to generate the BSIM vector. FID hashes do not depend on the decompiler, they follow the Ghidra version and the language (see ghidra-version and language-id).",
       "disable_correlation": true,
       "misp-attribute": "text",
       "ui-priority": 0
@@ -40,13 +47,19 @@
       "misp-attribute": "text",
       "ui-priority": 0
     },
+    "fid-code-unit-size": {
+      "description": "Number of code units covered by the FunctionID full hash. Small values mean a short function whose hash is likely to collide",
+      "disable_correlation": true,
+      "misp-attribute": "integer",
+      "ui-priority": 0
+    },
     "fid-fh-hash": {
-      "description": "Function ID FH Function hash",
+      "description": "Function ID FH Function hash, 16 hex digits (objects of template version 1 may lack the leading zeros)",
       "misp-attribute": "hex",
       "ui-priority": 0
     },
     "fid-fx-hash": {
-      "description": "Function ID FX Extended hash",
+      "description": "Function ID FX Extended hash, 16 hex digits (objects of template version 1 may lack the leading zeros)",
       "misp-attribute": "hex",
       "ui-priority": 0
     },
@@ -78,23 +91,22 @@
       "misp-attribute": "text",
       "ui-priority": 0
     },
-    "binary-sha256": {
-      "description": "SHA-256 of the binary the function was extracted from",
+    "ghidra-version": {
+      "description": "Version of Ghidra used to analyse the binary. FID hashes and BSIM vectors can change between Ghidra versions.",
       "disable_correlation": true,
-      "misp-attribute": "sha256",
-      "to_ids": false,
-      "ui-priority": 0
-    },
-    "fid-code-unit-size": {
-      "description": "Number of code units covered by the FunctionID full hash. Small values mean a short function whose hash is likely to collide",
-      "disable_correlation": true,
-      "misp-attribute": "integer",
+      "misp-attribute": "text",
       "ui-priority": 0
     },
     "instruction-count": {
       "description": "Instruction count",
       "disable_correlation": true,
       "misp-attribute": "integer",
+      "ui-priority": 0
+    },
+    "is-library": {
+      "description": "Set when Function ID identified the function as library code. Omitted when there is no match, which does not mean the function is not library code.",
+      "disable_correlation": true,
+      "misp-attribute": "boolean",
       "ui-priority": 0
     },
     "is-thunk": {
@@ -114,6 +126,27 @@
       "description": "Language id of the program (architecture, compiler, etc.)",
       "disable_correlation": true,
       "misp-attribute": "text",
+      "ui-priority": 0
+    },
+    "library-family": {
+      "description": "Family name of the library in the Function ID match (for example libc, uclibc, openssl)",
+      "disable_correlation": true,
+      "misp-attribute": "text",
+      "multiple": true,
+      "ui-priority": 0
+    },
+    "library-variant": {
+      "description": "Variant of the library in the Function ID match (build, architecture or packaging)",
+      "disable_correlation": true,
+      "misp-attribute": "text",
+      "multiple": true,
+      "ui-priority": 0
+    },
+    "library-version": {
+      "description": "Version of the library in the Function ID match",
+      "disable_correlation": true,
+      "misp-attribute": "text",
+      "multiple": true,
       "ui-priority": 0
     },
     "return-type": {
