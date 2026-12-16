@@ -155,7 +155,9 @@ def test_cli_exports_every_implemented_type_by_default(export_cli):
 
 
 def test_cli_include_and_ignore_are_repeatable(export_cli):
-    kwargs = export_cli("--include", "import", "--include", "internal", "--ignore", "thunk")
+    kwargs = export_cli(
+        "--all-functions", "--include", "import", "--include", "internal", "--ignore", "thunk"
+    )
     assert kwargs["included_functions"] == ["import", "internal"]
     assert kwargs["ignored_functions"] == ["thunk"]
 
