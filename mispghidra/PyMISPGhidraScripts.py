@@ -122,6 +122,8 @@ def functions_to_misp(
         monitor=monitor,
         IOHandler=IOHandler,
     )
+    if func_addresses is None:
+        func_addresses = ask_function_selection(state, IOHandler)
     funcs = filter_functions(
         func_addresses=func_addresses,
         name_include=name_include,
@@ -252,6 +254,8 @@ def search_functions_in_misp(
         monitor=monitor,
         IOHandler=IOHandler,
     )
+    if func_addresses is None:
+        func_addresses = ask_function_selection(state, IOHandler)
     funcs = filter_functions(
         func_addresses=func_addresses,
         name_include=name_include,
@@ -418,7 +422,8 @@ def create_call_tree(state, interpreter, monitor, event_uuid=None):
         # No UUID provided, use sha256 search
         search_events = mispGhidra.get_existing_events()
 
-        if not search_events:
+        # Headless: handle_events_selection reports it with the --event-uuid hint
+        if not search_events and not isHeadless:
             IOHandler.handle_exception_message(
                 ValueError("Couldn't find event in MISP with program sha256"),
                 "Error retrieving event",
@@ -529,6 +534,11 @@ def get_function_selection_addresses(
             if monitor.isCancelled():
                 exit()
             func_addresses.append(func.getEntryPoint().toString())
+        if not func_addresses:
+            IOHandler.handle_exception_message(
+                ValueError("--all-functions found nothing to process"),
+                "The program has no functions",
+            )
 
     elif use_current_selection:
         if func_addresses == None or func_addresses == []:
@@ -544,16 +554,18 @@ def get_function_selection_addresses(
                 func.getEntryPoint().toString() for func in all_functions_addresses
             ]
 
-    # Handle input parameters regardless of headless or GUI mode
+    # No function selected: the caller asks the user (GUI) or reports a usage error (headless)
     if func_addresses == None or func_addresses == []:
-        all_functions_addresses = list(
-            state.getCurrentProgram().getFunctionManager().getFunctions(True)
-        )
-        func_addresses = IOHandler.handle_functions_selections(
-            all_functions_addresses, single_function=False
-        )
+        return None
 
     return func_addresses
+
+
+def ask_function_selection(state, IOHandler):
+    all_functions = list(
+        state.getCurrentProgram().getFunctionManager().getFunctions(True)
+    )
+    return IOHandler.handle_functions_selections(all_functions, single_function=False)
 
 
 def filter_functions(

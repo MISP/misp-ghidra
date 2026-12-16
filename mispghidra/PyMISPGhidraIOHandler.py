@@ -54,20 +54,22 @@ class PyMISPGhidraIOHandler:
         self, events: dict, ask_new=False, ask_other=False
     ) -> str:
 
-        if self.isHeadless and len(events) == 0:
-            raise Exception(
-                "No events found for program sha256, please provide one or use --new-event"
-            )
+        # Headless mode has no chooser: use the only event, or ask for an option
+        if self.isHeadless:
+            if len(events) == 1:
+                return events[0]["uuid"]
 
-        if self.isHeadless and len(events) == 1:
-            return events[0]["uuid"]
+            usage = "pass --event-uuid UUID" + (" or --new-event" if ask_new else "")
+            if len(events) == 0:
+                self.handle_exception_message(
+                    ValueError(usage), "No event found for program sha256"
+                )
 
-        if self.isHeadless and len(events) > 0:
-            logger.warning("Multiple events found, please choose one among :")
+            logger.warning("Events found for program sha256:")
             for event in events:
                 logger.warning(f"   uuid : {event['uuid']}, info : {event['info']}")
-            raise Exception(
-                "Multiple events found for program sha256, please choose one."
+            self.handle_exception_message(
+                ValueError(usage), "Multiple events found for program sha256"
             )
 
         if not self.isHeadless:
@@ -95,18 +97,20 @@ class PyMISPGhidraIOHandler:
 
     def handle_functions_selections(
         self, functions: list[Function], single_function=False
-    ) -> str:
+    ) -> list[str]:
+        """
+        Ask the user to choose among functions, returns the chosen entry point addresses.
+        Headless mode has no chooser: the functions must be selected with an option.
+        """
 
-        if len(functions) == 1:
-            return functions[0]
+        if self.isHeadless:
+            self.handle_exception_message(
+                ValueError("pass --all-functions or -a ADDRESS"),
+                "No function selected",
+            )
 
-        if self.isHeadless and len(functions) > 0:
-            logger.warning("Multiple functions found, please choose one.")
-            for item in functions:
-                logger.warning(
-                    f"   entry : {item.getEntryPoint()} , function-name : {item.getName()}"
-                )
-            raise Exception("Multiple functions found, please choose one.")
+        if len(functions) <= 1:
+            return [func.getEntryPoint().toString() for func in functions]
 
         if not self.isHeadless:
 
@@ -126,7 +130,7 @@ class PyMISPGhidraIOHandler:
                     java_options.get(0),
                 )
                 address = choice.split(":")[0]
-                return address
+                return [address]
             else:
                 choices = self.interpreter.askChoices(
                     "Please select functions ", "Select Function", java_options

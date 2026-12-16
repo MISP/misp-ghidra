@@ -150,6 +150,9 @@ if __name__ == "__main__":
     args_list = getScriptArgs()
     args = parser.parse_args(args_list)
 
+    if not args.all_functions and not args.func_addresses:
+        parser.error("no function selected: pass --all-functions or -a ADDRESS")
+
     if args.included_functions is None:
         args.included_functions = [t for t in functions_types_choices if t != "export"]
 
