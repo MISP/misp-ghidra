@@ -21,6 +21,8 @@ for _name in [
     "ghidra.feature",
     "ghidra.feature.fid",
     "ghidra.feature.fid.service",
+    "ghidra.feature.fid.db",
+    "ghidra.framework",
     "ghidra.app",
     "ghidra.app.decompiler",
     "ghidra.app.decompiler.flatapi",
