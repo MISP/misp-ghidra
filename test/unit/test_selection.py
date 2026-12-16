@@ -48,6 +48,13 @@ def test_selectors_give_addresses():
     assert select(FUNCTIONS, func_addresses=["00004000"]) == ["00004000"]
 
 
+@pytest.mark.parametrize("headless", [True, False])
+def test_all_functions_on_a_program_without_functions(headless):
+    with pytest.raises(ValueError, match="The program has no functions") as error:
+        select([], headless, all_functions=True)
+    assert "No function selected" not in str(error.value)
+
+
 # handle_functions_selections
 
 
@@ -83,6 +90,20 @@ def test_scripts_report_a_usage_error(monkeypatch):
     for script in (scripts.functions_to_misp, scripts.search_functions_in_misp):
         with pytest.raises(ValueError, match="--all-functions or -a ADDRESS"):
             script(program_state(FUNCTIONS), MagicMock(), make_monitor())
+        with pytest.raises(ValueError, match="The program has no functions"):
+            script(program_state([]), MagicMock(), make_monitor(), all_functions=True)
+
+
+def test_call_tree_without_events_suggests_event_uuid(monkeypatch):
+    mispghidra = MagicMock()
+    mispghidra.return_value.offline = False
+    mispghidra.return_value.get_existing_events.return_value = []
+    monkeypatch.setattr(scripts, "PyMISPGhidra", mispghidra)
+    interpreter = MagicMock()
+    interpreter.getState.return_value.getTool.return_value = None
+
+    with pytest.raises(ValueError, match="pass --event-uuid UUID$"):
+        scripts.create_call_tree(program_state(FUNCTIONS), interpreter, make_monitor())
 
 
 def test_export_cli_requires_a_function_selector(monkeypatch, capsys):

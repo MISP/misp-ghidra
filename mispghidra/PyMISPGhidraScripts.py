@@ -422,7 +422,8 @@ def create_call_tree(state, interpreter, monitor, event_uuid=None):
         # No UUID provided, use sha256 search
         search_events = mispGhidra.get_existing_events()
 
-        if not search_events:
+        # Headless: handle_events_selection reports it with the --event-uuid hint
+        if not search_events and not isHeadless:
             IOHandler.handle_exception_message(
                 ValueError("Couldn't find event in MISP with program sha256"),
                 "Error retrieving event",
@@ -533,6 +534,11 @@ def get_function_selection_addresses(
             if monitor.isCancelled():
                 exit()
             func_addresses.append(func.getEntryPoint().toString())
+        if not func_addresses:
+            IOHandler.handle_exception_message(
+                ValueError("--all-functions found nothing to process"),
+                "The program has no functions",
+            )
 
     elif use_current_selection:
         if func_addresses == None or func_addresses == []:
